@@ -27,6 +27,7 @@
     <nav class="tabs">
       <button data-view="overview" class="active">Overview</button>
       <button data-view="expenses">Expenses</button>
+      <button data-view="groceries">Groceries</button>
       <button data-view="review">Capture <span id="reviewBadge" class="badge" hidden></span></button>
       <button data-view="bank">Reconcile <span id="bankBadge" class="badge" hidden></span></button>
       <button data-view="vehicles">Vehicles</button>
@@ -129,6 +130,21 @@
       </div>
     </section>
 
+    <!-- Groceries (supermarket e-receipts) -->
+    <section id="view-groceries" class="view" hidden>
+      <div id="grEmpty" class="card hint" hidden>No supermarket receipts yet. <a href="#" data-gosettings="receipts">Set up the import → Settings</a></div>
+      <div class="kpis" id="grKpis"></div>
+      <div class="card">
+        <h3>Receipts this month</h3>
+        <div class="tablewrap"><table class="etable" id="grTable"><thead><tr><th style="width:100px">Date</th><th style="width:90px">Chain</th><th>Store</th>
+          <th class="num" style="width:90px">Articles</th><th class="num" style="width:100px">Total</th><th style="width:170px">Status</th><th style="width:90px"></th></tr></thead><tbody id="grBody"></tbody></table></div>
+      </div>
+      <div class="card">
+        <h3>Most spent on this month</h3>
+        <div class="tablewrap"><table class="etable"><thead><tr><th>Article</th><th class="num" style="width:90px">Bought</th><th class="num" style="width:110px">Amount</th></tr></thead><tbody id="grArticles"></tbody></table></div>
+      </div>
+    </section>
+
     <!-- Abgleich -->
     <section id="view-bank" class="view" hidden>
       <div id="bankSetup" class="card hint" hidden>
@@ -162,11 +178,14 @@
       </div>
 
       <div class="grid2">
-        <div class="card">
+        <div class="card" id="stCard">
           <div class="cardhead">
             <h3>Bank statements</h3>
-            <button id="bkParseNew">Import new</button>
+            <div class="row"><button id="bkUpload" class="primary">Upload PDF</button><button id="bkParseNew">Import new</button></div>
           </div>
+          <input type="file" id="bkFile" accept="application/pdf,.pdf" multiple hidden>
+          <p class="muted small">Upload statements here or drag the PDF files onto this card: they are stored in Paperless and imported.</p>
+          <div id="bkUploadLog" class="small"></div>
           <div id="stList"></div>
         </div>
         <div class="card">
@@ -454,6 +473,53 @@
             </div>
           </div>
 
+          <div class="set-panel" data-panel="receipts" data-title="Supermarket receipts" data-ico="🧺" hidden>
+            <div class="card">
+              <h3>Imported receipts in the budget</h3>
+              <div class="field"><div class="lbl"><b>Category</b><span>Budget category tag set on every imported receipt that has none yet</span></div><div><select id="rcCategory"></select></div></div>
+              <div class="field"><div class="lbl"><b>Marker tag</b><span>Tag that marks e-receipts in Paperless (empty = none)</span></div><div><input id="rcTag"></div></div>
+            </div>
+            <div class="card" id="rcLidlCard">
+              <div class="cardhead"><h3>Lidl Plus <span id="rcLidlPill"></span></h3><div class="row"><button id="rcLidlSync" hidden>Sync now</button><button id="rcLidlDisconnect" class="linkbtn danger" hidden>Disconnect</button></div></div>
+              <p class="muted small">New digital receipts are fetched from Lidl Plus, uploaded to Paperless as PDF and added to the budget. This uses the unofficial interface of the app and can stop working at any time.</p>
+              <div id="rcLidlInfo" class="muted small"></div>
+              <div class="field"><div class="lbl"><b>Country and language</b><span>of your Lidl Plus account</span></div><div class="row"><select id="rcCountry"></select><select id="rcLanguage"></select></div></div>
+              <div class="field"><div class="lbl"><b>Import receipts from</b><span>Older receipts are not imported. Empty = the last 90 days.</span></div><div><input id="rcFrom" type="date"></div></div>
+              <div class="field"><div class="lbl"><b>Correspondent</b></div><div><select id="rcLidlCorr"></select></div></div>
+              <div id="rcLidlSignin">
+              <div class="row" style="margin:12px 0 6px"><button id="rcLidlConnect" class="primary">Connect Lidl Plus</button></div>
+              <details id="rcLidlSteps">
+                <summary class="muted small">How to finish the sign-in</summary>
+                <ol class="muted small">
+                  <li>Click “Connect Lidl Plus”: the Lidl sign-in opens in a new tab.</li>
+                  <li>In that tab open the developer tools (F12), choose “Network” and tick “Preserve log”.</li>
+                  <li>Sign in and enter the code Lidl sends you. The page then seems to do nothing – that is expected.</li>
+                  <li>In the network list search for “callback” and copy the address that starts with com.lidlplus.app://callback.</li>
+                  <li>Paste it below and click “Complete” (within a few minutes).</li>
+                </ol>
+              </details>
+              <div class="row" style="margin-top:6px"><input id="rcLidlRedirect" placeholder="com.lidlplus.app://callback?code=…" style="flex:1"><button id="rcLidlComplete">Complete</button></div>
+              </div>
+            </div>
+            <div class="card">
+              <h3>Colruyt (Xtra)</h3>
+              <p class="muted small">Choose to receive your receipt by e-mail in the Xtra app, and let a Paperless mail rule import those e-mails. Documents whose title or correspondent contains “Colruyt” are recognised automatically.</p>
+              <div class="field"><div class="lbl"><b>Correspondents</b><span>optional</span></div><div id="rcColruytCorr" class="chips"></div></div>
+              <div class="field"><div class="lbl"><b>or tags</b><span>e.g. set by the mail rule</span></div><div id="rcColruytTags" class="chips"></div></div>
+            </div>
+            <div class="card">
+              <h3>Delhaize</h3>
+              <p class="muted small">Choose the digital receipt by e-mail in the Delhaize app, and let a Paperless mail rule import those e-mails. Documents whose title or correspondent contains “Delhaize” are recognised automatically.</p>
+              <div class="field"><div class="lbl"><b>Correspondents</b><span>optional</span></div><div id="rcDelhaizeCorr" class="chips"></div></div>
+              <div class="field"><div class="lbl"><b>or tags</b><span>e.g. set by the mail rule</span></div><div id="rcDelhaizeTags" class="chips"></div></div>
+            </div>
+            <div class="card">
+              <div class="cardhead"><h3>Import status</h3><button id="rcScan">Scan e-mail receipts now</button></div>
+              <div id="rcCounts" class="muted small"></div>
+              <div id="rcProblems"></div>
+            </div>
+          </div>
+
           <div class="set-panel" data-panel="plan" data-title="Planned items &amp; salary" data-ico="🛒" hidden>
             <div class="card">
               <h3>Track orders</h3>
@@ -628,6 +694,7 @@
   <script src="plan.js"></script>
   <script src="settings.js"></script>
   <script src="abos.js"></script>
+  <script src="groceries.js"></script>
   <script src="meters.js"></script>
 </body>
 </html>

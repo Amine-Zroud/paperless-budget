@@ -41,7 +41,7 @@ async function showSetPanel(name) {
   document.querySelectorAll(".set-panel").forEach((p) => (p.hidden = p.dataset.panel !== name));
   buildSetNav();
   const f = { status: setStatus, budget: setBudget, docs: setDocs, bank: setBank, plan: setPlan, vehicles: setVehicles,
-    contracts: setContracts, realestate: setRealestate, data: setData, users: setUsers, account: setAccount }[name];
+    contracts: setContracts, receipts: setReceipts, realestate: setRealestate, data: setData, users: setUsers, account: setAccount }[name];
   try { await f(); } catch (e) { toast(e.message, true); }
 }
 async function renderSettings() {
@@ -188,6 +188,84 @@ async function setBank() {
 $("#matchWindow").onchange = (e) => saveSetting({ match_window_days: Number(e.target.value) || 60 });
 $("#setPaidTag").onchange = (e) => saveSetting({ paid_tag_name: e.target.value });
 $("#setPaidField").onchange = (e) => saveSetting({ paid_field_name: e.target.value });
+
+// ------------------------------------------------------------ Supermarket receipts
+async function setReceipts() {
+  const st = S.settings;
+  $("#rcCategory").innerHTML = selOpts((st.category_tag_ids || []).map((id) => [id, tagName(id)]), st.receipt_category_tag_id || "", __("– none –"));
+  $("#rcTag").value = st.receipt_tag_name || "";
+  $("#rcCountry").innerHTML = selOpts(["BE", "LU", "NL", "FR", "DE", "AT", "CH"].map((c) => [c, c]), st.lidl_country || "BE");
+  $("#rcLanguage").innerHTML = selOpts([["fr", "Français"], ["nl", "Nederlands"], ["de", "Deutsch"], ["en", "English"]], st.lidl_language || "fr");
+  $("#rcFrom").value = st.lidl_from_date || "";
+  $("#rcLidlCorr").innerHTML = selOpts(S.meta.correspondents.map((c) => [c.id, c.name]), st.lidl_correspondent_id || "", __("automatic (“Lidl”)"));
+  for (const [chain, el] of [["colruyt", "Colruyt"], ["delhaize", "Delhaize"]]) {
+    $(`#rc${el}Corr`).innerHTML = chipsHtml(S.meta.correspondents, st[`${chain}_correspondent_ids`] || [], `${chain}_correspondent_ids`);
+    $(`#rc${el}Tags`).innerHTML = chipsHtml(S.meta.tags, st[`${chain}_tag_ids`] || [], `${chain}_tag_ids`);
+  }
+  await drawReceiptStatus();
+}
+async function drawReceiptStatus() {
+  const r = await api("/api/receipts/status"), l = r.lidl;
+  $("#rcLidlPill").innerHTML = l.connected ? `<span class="pill">${__("connected")}</span>` : l.login_required ? `<span class="pill warn">${__("sign in again")}</span>` : `<span class="pill grey">${__("not connected")}</span>`;
+  $("#rcLidlSync").hidden = !l.connected;
+  $("#rcLidlSignin").hidden = l.connected;
+  $("#rcLidlDisconnect").hidden = !l.connected && !l.login_required;
+  $("#rcLidlInfo").innerHTML = (l.last_sync ? esc(__("last sync {when}", {when: relTime(l.last_sync)})) : "") +
+    (l.error ? ` <span class="neg">${esc(l.error)}</span>` : "") +
+    (r.pdf_available ? "" : ` <span class="neg">${__("LibreOffice is missing: Lidl receipts cannot be turned into PDFs.")}</span>`);
+  const sum = (c) => Object.values(c || {}).reduce((a, n) => a + n, 0);
+  $("#rcCounts").textContent = Object.entries(GR_CHAINS).map(([k, name]) => __("{name}: {linked} of {total} in the budget", {name, linked: r.counts[k]?.linked || 0, total: sum(r.counts[k])})).join(" · ") +
+    (r.sync_hours > 0 ? ` · ${__("automatic sync every {hours} hours", {hours: r.sync_hours})}` : "");
+  $("#rcProblems").innerHTML = r.problems.length ? `<table class="etable"><tbody>${r.problems.map((p) => `<tr>
+      <td>${esc(GR_CHAINS[p.chain])}</td><td>${p.date ? fmtDate(p.date) : "–"}</td><td>${grStatus(p)}<div class="muted small">${esc([p.error, ...p.warnings].filter(Boolean).join(" · "))}</div></td>
+      <td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${__("Receipt ↗")}</a> ` : ""}${p.doc_id && p.chain !== "lidl" ? `<button class="linkbtn" data-rcparse="${p.doc_id}">${__("read again")}</button>` : ""}</td></tr>`).join("")}</tbody></table>` : "";
+}
+$("#rcCategory").onchange = (e) => saveSetting({ receipt_category_tag_id: Number(e.target.value) || 0 });
+$("#rcTag").onchange = (e) => saveSetting({ receipt_tag_name: e.target.value.trim() });
+$("#rcCountry").onchange = (e) => saveSetting({ lidl_country: e.target.value });
+$("#rcLanguage").onchange = (e) => saveSetting({ lidl_language: e.target.value });
+$("#rcFrom").onchange = (e) => saveSetting({ lidl_from_date: e.target.value });
+$("#rcLidlCorr").onchange = (e) => saveSetting({ lidl_correspondent_id: Number(e.target.value) || 0 });
+// run an action with the button disabled, then refresh the status card
+async function rcRun(btn, action) {
+  btn.disabled = true;
+  try { await action(); } catch (e) { toast(e.message, true); }
+  btn.disabled = false;
+  await drawReceiptStatus().catch(() => {});
+}
+$("#rcLidlConnect").onclick = (e) => {
+  const win = window.open("", "_blank");      // open right away, otherwise the popup blocker stops it
+  if (win) win.opener = null;
+  rcRun(e.target, async () => {
+    try {
+      const r = await api("/api/receipts/lidl/connect", { method: "POST", body: "{}" });
+      $("#rcLidlSteps").open = true;
+      if (win) win.location = r.url; else location.href = r.url;
+    } catch (err) { win?.close(); throw err; }
+  });
+};
+$("#rcLidlComplete").onclick = (e) => rcRun(e.target, async () => {
+  await api("/api/receipts/lidl/complete", { method: "POST", body: JSON.stringify({ redirect_url: $("#rcLidlRedirect").value.trim() }) });
+  $("#rcLidlRedirect").value = ""; $("#rcLidlSteps").open = false;
+  S.settings = await api("/api/settings"); $("#rcFrom").value = S.settings.lidl_from_date || "";
+  toast(__("Lidl Plus connected – receipts are being imported"));
+});
+$("#rcLidlSync").onclick = (e) => rcRun(e.target, async () => {
+  const r = await api("/api/receipts/lidl/sync", { method: "POST", body: "{}" });
+  toast(__("{n} new receipt|{n} new receipts", {n: r.added}));
+});
+$("#rcLidlDisconnect").onclick = (e) => {
+  if (!confirm(__("Disconnect Lidl Plus? Imported receipts stay."))) return;
+  rcRun(e.target, () => api("/api/receipts/lidl", { method: "DELETE" }));
+};
+$("#rcScan").onclick = (e) => rcRun(e.target, async () => {
+  const r = await api("/api/receipts/scan", { method: "POST", body: "{}" });
+  toast(__("{parsed} documents read, {ok} recognised", {parsed: r.parsed, ok: r.ok}));
+});
+$("#rcProblems").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-rcparse]"); if (!b) return;
+  rcRun(b, () => api(`/api/receipts/${b.dataset.rcparse}/parse`, { method: "POST", body: "{}" }));
+});
 
 // ------------------------------------------------------------ Open Banking (bank connections)
 const ibanTail = (i) => (i ? "•••• " + i.slice(-4) : "");

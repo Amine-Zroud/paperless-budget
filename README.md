@@ -276,6 +276,7 @@ The reader detects two common layouts automatically:
 | A | `[Date] Text Amount Value-date [Balance]` | PostFinance, Zürcher Kantonalbank |
 | B | `Date Text Value-date Amount [Balance]` | Bank Zimmerberg |
 | Single document | Credit/debit advice: `Reference Value-date Currency Amount` | Zürcher Kantonalbank |
+| Account | Belfius "extrait de compte" (French), see below | Belfius |
 | Credit card | Beobank VISA monthly statement (French), see below | Beobank |
 
 Single documents (e.g. the ZKB credit advice of a rent payment) are treated like a statement with one transaction –
@@ -287,6 +288,19 @@ whose sign could not be confirmed via the balance are marked "unverified".
 
 **Your bank doesn't work?** Please open an issue with the OCR text of a statement
 (Paperless → document → tab *Content*) – **blank out IBAN, account number, names and address first.**
+
+### Uploading statements
+Under **Reconcile → Bank statements** click **Upload PDF** (several files at once) or drag the files onto the card. Each file
+is checked first – nothing is stored if no transactions are found –, uploaded to Paperless with the document type
+"Bank statement" (created if missing and added under *Settings → Bank*) and imported. Uploading a file twice does not create
+duplicates.
+
+### Belfius account statements
+Belfius PDF statements ("extrait de compte", French; Dutch statements are not supported yet) are read and **verified: the
+transactions must add up to the closing balance**. Details printed on an appendix page ("VOIR ANNEXE") are added to the
+transaction. The statement's account is remembered as one of your own: transfers between it and your other accounts are
+ignored, including ones imported earlier. If you later connect Belfius through Open Banking, set **Ignore before** on that
+account to the day after your last PDF statement so that nothing is counted twice.
 
 ### Beobank credit card statements
 
@@ -340,6 +354,37 @@ The imported transactions use the same rules, invoice matching, rent/contract as
 - Transfers between your own accounts (counterparty IBAN = one of your connected accounts or the card's repayment account)
   are ignored automatically so that they are not counted as expenses.
 - Ponto and other aggregators can be added behind the same small provider interface (`app/openbanking.py`).
+
+## Supermarket receipts (Lidl, Colruyt, Delhaize)
+
+Imported receipts become ordinary Paperless documents (amount, category tag, correspondent), so they count in the budget and
+are matched with the bank debit like any invoice. The articles are listed under **Groceries**. Set everything up under
+**Settings → Supermarket receipts**: first choose the budget category (e.g. "Groceries").
+
+The article readers were written without real sample receipts. If a receipt shows up as "not recognised", the reader in
+`app/receipts.py` needs adjusting to it.
+
+### Lidl Plus
+New digital receipts are fetched, turned into a PDF and uploaded to Paperless.
+
+1. Choose country, language and the date from which to import (empty = the last 90 days).
+2. Click **Connect Lidl Plus**. In the new tab open the developer tools (F12) → *Network*, tick *Preserve log*.
+3. Sign in and enter the code Lidl sends you. The page then seems to do nothing.
+4. Search the network list for `callback`, copy the address starting with `com.lidlplus.app://callback`, paste it into the
+   app and click **Complete** within a few minutes.
+
+This uses the **unofficial** interface of the Lidl Plus app: it can stop working at any time, may be against Lidl's terms of
+use, and Lidl may ask you to sign in again. The sign-in token is stored in the app database (and therefore in its backups).
+
+### Colruyt (Xtra) and Delhaize
+1. In the shop's app, choose to receive the receipt **by e-mail**.
+2. In Paperless, add a mail account and a **mail rule** for the sender of these e-mails. If the receipt is the e-mail text
+   itself (no PDF attached), let the rule consume the whole mail (`.eml`) – Paperless needs Tika and Gotenberg for that.
+3. Documents whose title or correspondent contains "Colruyt" or "Delhaize" are recognised automatically; you can also pick
+   correspondents or tags in the app.
+
+The amount and tags are only set when the articles add up to the total. An amount you entered yourself is never
+overwritten. Do not also scan the paper receipt of the same purchase, or exclude it ("Entered twice").
 
 ## Setting up properties
 
@@ -509,6 +554,7 @@ The `.env` contains addresses and credentials. Names of tags and fields (`AMOUNT
 | `ENABLEBANKING_REDIRECT_URL` | `<app address>/api/openbanking/callback` | Redirect URL registered for the application |
 | `ENABLEBANKING_COUNTRIES` | `BE,LT,IE` | Countries whose banks are offered (Revolut may be listed under LT/IE) |
 | `BANK_SYNC_HOURS` | `8` | How often new bank transactions are fetched (banks allow ~4 background requests per day) |
+| `RECEIPT_SYNC_HOURS` | `6` | How often supermarket receipts are fetched (0 = only manually) |
 
 Budgets, income, rules, imported transactions and vehicles live in `./data/budget.db` (SQLite) –
 include this folder in your backup or download a backup under *Settings → Data & maintenance*.
@@ -530,6 +576,8 @@ are stored only in the app's own database – Paperless is not touched by them.
 app/main.py          FastAPI backend: proxy to the Paperless/Traccar API, SQLite, reports
 app/i18n.py          Backend translations (English source, German) and request language
 app/bank.py          Bank statement reader and reconciliation logic
+app/bank_belfius.py  Belfius account statements (verified against the closing balance)
+app/statements_api.py Upload of statement PDFs to Paperless
 app/bank_beobank.py  Beobank VISA credit card statements (verified against the summary box)
 app/openbanking.py   Open Banking provider interface + Enable Banking client (JWT, paging, error mapping)
 app/bank_api.py      Bank connections: connect/callback, history import, scheduled sync, own-account transfers

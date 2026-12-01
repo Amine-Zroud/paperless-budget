@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth as au, bank, bank_beobank, parking as pk, payslip as pay, payslip_be, purpose as purp, vehicles as veh
+from . import auth as au, bank, bank_belfius, bank_beobank, parking as pk, payslip as pay, payslip_be, purpose as purp, vehicles as veh
 from .i18n import _t, pick_lang, set_lang
 
 # ---------------------------------------------------------------- Konfiguration
@@ -68,6 +68,16 @@ DEFAULT_SETTINGS = {
     "parking_tag_ids": [],              # ... or tags
     "payslip_document_type_ids": [],    # recognise payslips (additionally: title contains "Lohnabrechnung")
     "payslip_tag_ids": [],
+    "receipt_category_tag_id": 0,       # supermarket e-receipts: budget category (e.g. "Groceries"), 0 = none
+    "receipt_tag_name": "e-receipt",    # ... and a tag that marks them (empty = no tag)
+    "lidl_country": "BE",
+    "lidl_language": "fr",
+    "lidl_from_date": "",               # import Lidl receipts from this date (set to 90 days ago on connecting)
+    "lidl_correspondent_id": 0,         # 0 = correspondent "Lidl" (created if missing)
+    "colruyt_correspondent_ids": [],    # recognise e-mail receipts (additionally: correspondent or title contains the name)
+    "colruyt_tag_ids": [],
+    "delhaize_correspondent_ids": [],
+    "delhaize_tag_ids": [],
     "exclude_tag_ids": [],              # documents with these tags never count in the budget (e.g. "Geschäft")
     # names in Paperless (initial value from .env, changeable in the app)
     "amount_field_name": AMOUNT_FIELD_NAME,
@@ -486,6 +496,23 @@ def require_amount_field(meta: dict) -> int:
             409, _t("Custom field '{name}' does not exist in Paperless – create it in the app under 'Overview'.", name=get_settings()['amount_field_name'])
         )
     return meta["amount_field"]["id"]
+
+
+async def paperless_task(task_id: str) -> dict:
+    """State of an upload: {doc_id, error, duplicate}; neither id nor error while Paperless is still working.
+    A file that Paperless rejects as a duplicate yields the id of the existing document."""
+    tasks = await pl_request("GET", "/api/tasks/", params={"task_id": task_id})
+    tasks = tasks if isinstance(tasks, list) else (tasks or {}).get("results", [])
+    t = tasks[0] if tasks else {}
+    doc_id = t.get("related_document") or next(iter(t.get("related_document_ids") or []), None)
+    message = str(t.get("result") or t.get("result_message") or "")
+    failed = str(t.get("status") or "").upper() == "FAILURE"
+    duplicate = failed and "duplicate" in message.lower()
+    if duplicate and not doc_id:
+        found = re.search(r"#(\d+)", message)
+        doc_id = found[1] if found else None
+    return {"doc_id": int(doc_id) if doc_id else None, "duplicate": duplicate,
+            "error": (message[:300] or "FAILURE") if failed and not doc_id else None}
 
 
 # ---------------------------------------------------------------- Hilfsfunktionen
@@ -1181,6 +1208,16 @@ class SettingsIn(BaseModel):
     payslip_document_type_ids: Optional[list[int]] = None
     payslip_tag_ids: Optional[list[int]] = None
     exclude_tag_ids: Optional[list[int]] = None
+    receipt_category_tag_id: Optional[int] = None
+    receipt_tag_name: Optional[str] = None
+    lidl_country: Optional[str] = None
+    lidl_language: Optional[str] = None
+    lidl_from_date: Optional[str] = None
+    lidl_correspondent_id: Optional[int] = None
+    colruyt_correspondent_ids: Optional[list[int]] = None
+    colruyt_tag_ids: Optional[list[int]] = None
+    delhaize_correspondent_ids: Optional[list[int]] = None
+    delhaize_tag_ids: Optional[list[int]] = None
     amount_field_name: Optional[str] = None
     paid_tag_name: Optional[str] = None
     paid_field_name: Optional[str] = None
@@ -1610,6 +1647,16 @@ def mark_internal_transfers(con, only_ids: Optional[list[int]] = None) -> int:
     return n
 
 
+def add_statement_account(con, iban: Optional[str], bank_name: str, source: str) -> None:
+    """The account a statement belongs to is one of the user's own. The first time it is seen, transfers to or from it
+    that were imported earlier from other accounts are ignored too (only then: later the user's choice is kept)."""
+    if not iban or con.execute("SELECT 1 FROM own_accounts WHERE iban = ?", (iban,)).fetchone():
+        return
+    register_own_account(con, iban, f"{bank_name} ••{iban[-4:]}", source)
+    mark_internal_transfers(con, [r["id"] for r in con.execute("SELECT id, text FROM transactions WHERE status = 'open'")
+                                  if iban in re.sub(r"\s", "", r["text"] or "").upper()])
+
+
 def post_import(con, new_ids: list[int]) -> None:
     """Steps after new transactions were stored (PDF statements and bank connections)."""
     mark_internal_transfers(con, new_ids)
@@ -1643,16 +1690,20 @@ async def parse_one(doc_id: int) -> dict:
     doc = await pl_request("GET", f"/api/documents/{doc_id}/")
     content = doc.get("content") or ""
     bookings = bank.parse_any(content, doc_id)
-    if bank_beobank.looks_like(content) and (not bookings or any(b.sign_source != "saldo" for b in bookings)):
-        # credit card statement that does not add up in Paperless's text: try the layout text of the original PDF
-        alt = bank.parse_any(await pdf_layout_text(doc_id), doc_id)
+    checked = bank_beobank.looks_like(content) or "belfius" in content.lower()
+    if checked and (not bookings or any(b.sign_source != "saldo" for b in bookings)):
+        # statement that does not add up in Paperless's text: try the layout text of the original PDF
+        layout = await pdf_layout_text(doc_id)
+        alt = bank.parse_any(layout, doc_id)
         if alt and sum(b.sign_source == "saldo" for b in alt) > sum(b.sign_source == "saldo" for b in bookings):
-            bookings, content = alt, await pdf_layout_text(doc_id)
+            bookings, content = alt, layout
     added = 0
     with db() as con:
         meta = bank_beobank.meta(content) if bank_beobank.looks_like(content) else {}
         if meta.get("repayment_iban"):   # transfers to this account are card payments from the user's own bank account
             register_own_account(con, meta["repayment_iban"], f"Beobank VISA ••{(meta.get('card') or '')[-4:]}", "beobank-statement")
+        if bookings and bank_belfius.looks_like(content):
+            add_statement_account(con, bank_belfius.meta(content).get("iban"), "Belfius", "belfius-statement")
         existing = {r["hash"]: dict(r) for r in con.execute("SELECT * FROM transactions WHERE statement_doc_id = ?", (doc_id,))}
         new_hashes = {b.hash for b in bookings}
         # remove unedited transactions of this statement that are no longer found
@@ -2871,6 +2922,7 @@ async def restore(request: Request):
         tmp.unlink(missing_ok=True)
     init_db()
     migrate_db()
+    receipts_api.init_tables()
     _meta_cache.update(t=0, data=None)
     return {"ok": True, "safety_copy": safety.name}
 
@@ -2941,6 +2993,11 @@ app.add_event_handler("startup", meters_api.start_poller)
 from . import bank_api  # noqa: E402
 app.include_router(bank_api.router)
 app.add_event_handler("startup", bank_api.start_poller)
+from . import receipts_api  # noqa: E402
+app.include_router(receipts_api.router)
+from . import statements_api  # noqa: E402
+app.include_router(statements_api.router)
+app.add_event_handler("startup", receipts_api.start_poller)
 
 # ---------------------------------------------------------------- Frontend
 # Cache busting: include scripts/styles with ?v=<checksum>, never cache HTML – otherwise a

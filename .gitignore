@@ -19,3 +19,6 @@ tests/private_fixtures/
 
 # private keys (Enable Banking)
 *.pem
+
+# state of the local redeploy hook
+.claude/.deployed

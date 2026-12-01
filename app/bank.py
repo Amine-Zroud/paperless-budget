@@ -317,9 +317,10 @@ def parse_advice(content: str) -> list[Booking]:
 
 
 def parse_any(content: str, doc_id: int = 0) -> list[Booking]:
-    """Bank statement – or, if no transactions are found, single document. Beobank credit card statements first."""
-    from . import bank_beobank          # late import: bank_beobank needs the Booking class above
-    return bank_beobank.parse(content, doc_id) or parse_statement(content, doc_id) or parse_advice(content)
+    """Bank statement – or, if no transactions are found, single document. Belfius and Beobank statements first."""
+    from . import bank_belfius, bank_beobank          # late import: both need the Booking class above
+    return (bank_belfius.parse(content, doc_id) or bank_beobank.parse(content, doc_id)
+            or parse_statement(content, doc_id) or parse_advice(content))
 
 
 # ---------------------------------------------------------------- Abgleich

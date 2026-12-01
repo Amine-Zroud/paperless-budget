@@ -130,6 +130,24 @@ DE = {
     "Source": "Quelle", "Type": "Art", "Name": "Name", "Provider": "Anbieter", "Number": "Nummer", "Interval": "Intervall",
     "per month": "pro Monat", "per year": "pro Jahr", "Start": "Beginn", "Term until": "Laufzeit bis", "Cancel by": "Kündigen bis",
     "Outstanding balance": "Restschuld",
+    # --- supermarket receipts
+    "The address must start with com.lidlplus.app://callback and contain a code.": "Die Adresse muss mit com.lidlplus.app://callback beginnen und einen Code enthalten.",
+    "Unknown or expired sign-in – click “Connect” again.": "Unbekannte oder abgelaufene Anmeldung – erneut auf „Verbinden“ klicken.",
+    "Lidl Plus error: {err}": "Lidl-Plus-Fehler: {err}",
+    "Lidl Plus is not connected": "Lidl Plus ist nicht verbunden",
+    "Lidl Plus limits the requests – try again later.": "Lidl Plus begrenzt die Anfragen – später erneut versuchen.",
+    "Lidl Plus asks you to sign in again.": "Lidl Plus verlangt eine neue Anmeldung.",
+    "This is not a Colruyt or Delhaize receipt.": "Dies ist kein Beleg von Colruyt oder Delhaize.",
+    "items differ from the total by {diff}": "Artikel weichen um {diff} vom Total ab",
+    "no total": "kein Total",
+    "no date": "kein Datum",
+    "no items": "keine Artikel",
+    # --- statement upload
+    "pdftotext (poppler-utils) is missing on the server.": "pdftotext (poppler-utils) fehlt auf dem Server.",
+    "Only PDF files can be uploaded.": "Nur PDF-Dateien können hochgeladen werden.",
+    "The file is too large (at most {mb} MB).": "Die Datei ist zu gross (höchstens {mb} MB).",
+    "No transactions found – this is not a supported bank statement. Nothing was uploaded.": "Keine Buchungen gefunden – dies ist kein unterstützter Kontoauszug. Es wurde nichts hochgeladen.",
+    "Paperless could not process the file: {err}": "Paperless konnte die Datei nicht verarbeiten: {err}",
 }
 
 

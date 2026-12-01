@@ -135,7 +135,7 @@ const purposeHtml = (d) => d.purpose
 const whyHtml = (d) => d.excluded ? `<span class="why">${esc(d.exclude_reason || __("excluded"))}</span>` : "";
 
 // ------------------------------------------------------------ Navigation
-const VIEW_AREA = { overview: "budget", expenses: "budget", review: "budget", bank: "bank", vehicles: "vehicles", realestate: "realestate",
+const VIEW_AREA = { overview: "budget", expenses: "budget", groceries: "budget", review: "budget", bank: "bank", vehicles: "vehicles", realestate: "realestate",
   projects: "projects", contracts: "contracts", abos: "contracts", income: "income", meters: "meters" };
 const canSee = (area) => !S.me || S.me.is_admin || ["view", "edit"].includes((S.me.perms || {})[area]);
 const canEdit = (area) => !S.me || S.me.is_admin || (S.me.perms || {})[area] === "edit";
@@ -180,6 +180,7 @@ async function render() {
     if (S.view === "projects") await renderProjects();
     if (S.view === "contracts") await renderContracts();
     if (S.view === "abos") await renderAbos();
+    if (S.view === "groceries") await renderGroceries();
     if (S.view === "meters") await renderMeters();
     if (S.view === "settings") await renderSettings();
   } catch (e) { showAlert(e.message); }
@@ -769,6 +770,40 @@ $("#bkParseNew").onclick = async (e) => {
   catch (err) { toast(err.message, true); }
   e.target.disabled = false;
 };
+
+// upload statement PDFs: one after the other (Paperless consumes them one by one), oldest file name first
+let uploading = false;
+async function uploadStatements(files) {
+  const list = [...files].filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf").sort((a, b) => a.name.localeCompare(b.name));
+  if (!list.length) { toast(__("Only PDF files can be uploaded."), true); return; }
+  if (uploading) { toast(__("An upload is still running"), true); return; }
+  uploading = true; $("#bkUpload").disabled = true;
+  const lines = list.map((f) => ({ file: f, text: __("waiting"), bad: false }));
+  const draw = () => { $("#bkUploadLog").innerHTML = lines.map((l) => `<div class="st-row"><span>${esc(l.file.name)}</span><span class="${l.bad ? "neg" : "muted"}">${esc(l.text)}</span></div>`).join(""); };
+  for (const l of lines) {
+    l.text = __("uploading …"); draw();
+    try {
+      const r = await api(`/api/statements/upload?filename=${encodeURIComponent(l.file.name)}`, { method: "POST", body: l.file, headers: { "Content-Type": "application/pdf" } });
+      l.text = r.status === "processing" ? __("Paperless is still processing – click “Import new” in a moment")
+        : (r.duplicate ? `${__("already in Paperless")} · ` : "") + __("{found} transactions read, {added} new", { found: r.found, added: r.added }) + (r.unchecked ? ` ${__("· {unchecked} unverified", { unchecked: r.unchecked })}` : "");
+      l.bad = r.found === 0 || r.unchecked > 0;
+    } catch (e) { l.text = e.message; l.bad = true; }
+    draw();
+  }
+  uploading = false; $("#bkUpload").disabled = false;
+  try {      // the upload may have added the document type and correspondent
+    [S.meta, S.settings] = await Promise.all([api("/api/meta?refresh=true"), api("/api/settings")]);
+    if (S.view === "bank") await renderBank();
+  } catch (e) { toast(e.message, true); }
+}
+$("#bkUpload").onclick = () => $("#bkFile").click();
+$("#bkFile").onchange = (e) => { const files = [...e.target.files]; e.target.value = ""; uploadStatements(files); };
+["dragenter", "dragover"].forEach((type) => $("#stCard").addEventListener(type, (e) => {
+  if (![...e.dataTransfer.types].includes("Files")) return;
+  e.preventDefault(); $("#stCard").classList.add("drop");
+}));
+$("#stCard").addEventListener("dragleave", (e) => { if (!$("#stCard").contains(e.relatedTarget)) $("#stCard").classList.remove("drop"); });
+$("#stCard").addEventListener("drop", (e) => { e.preventDefault(); $("#stCard").classList.remove("drop"); uploadStatements(e.dataTransfer.files); });
 
 function drawRules(rules) {
   const sel = $("#ruleForm").category;

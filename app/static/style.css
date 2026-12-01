@@ -368,3 +368,4 @@ select.lang-switch { width: auto; padding: 2px 6px; font-size: 12px; }
 .ob-conn .etable td, .ob-conn .etable th { padding: 4px 6px; }
 .ob-conn input[type="date"] { width: 9.5em; }
 #obBank { min-width: 14em; max-width: 100%; }
+#stCard.drop { outline: 2px dashed var(--accent); outline-offset: -6px; background: var(--accent-soft); }

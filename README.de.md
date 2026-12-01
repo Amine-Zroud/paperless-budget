@@ -215,6 +215,12 @@ Matching-Regeln die Kategorie-Tags setzen – dann muss man in der App nur noch 
 
 Eine zugeordnete Zahlung zählt nicht doppelt – nur die Rechnung (zum Rechnungsdatum).
 
+### Kontoauszüge hochladen (auch Belfius)
+Unter **Abgleich → Kontoauszüge** auf **PDF hochladen** klicken oder die Dateien auf die Karte ziehen: Sie werden geprüft,
+mit dem Dokumenttyp „Bank statement“ nach Paperless hochgeladen und importiert. Französische Belfius-Auszüge werden gegen
+den Schlusssaldo geprüft; das Konto gilt danach als eigenes Konto (Umbuchungen werden ignoriert). Wird Belfius später per
+Open Banking verbunden, beim Konto **Ältere ignorieren** setzen.
+
 ### Unterstützte Banken
 
 Der Leser erkennt zwei verbreitete Layouts automatisch:
@@ -234,6 +240,23 @@ deren Vorzeichen nicht über den Saldo bestätigt werden konnte, sind als „ung
 
 **Deine Bank funktioniert nicht?** Gerne ein Issue eröffnen mit dem OCR-Text eines Auszugs
 (Paperless → Dokument → Reiter *Inhalt*) – **vorher IBAN, Kontonummer, Namen und Adresse unkenntlich machen.**
+
+## Supermarktbelege (Lidl, Colruyt, Delhaize)
+
+Importierte Belege sind normale Paperless-Dokumente (Betrag, Kategorie-Tag, Korrespondent): Sie zählen im Budget und werden
+mit der Bankbelastung abgeglichen. Die Artikel stehen unter **Einkäufe**. Einrichtung unter
+**Einstellungen → Supermarktbelege**, zuerst die Budget-Kategorie wählen.
+
+Die Artikel-Erkennung wurde ohne echte Musterbelege geschrieben. Wird ein Beleg „nicht erkannt“, muss `app/receipts.py`
+daran angepasst werden.
+
+- **Lidl Plus:** Land, Sprache und Startdatum wählen, **Lidl Plus verbinden**, im neuen Tab die Entwicklerwerkzeuge (F12) →
+  *Netzwerk* mit *Protokoll beibehalten* öffnen, anmelden, nach `callback` suchen und die Adresse
+  `com.lidlplus.app://callback…` in der App einfügen. Genutzt wird die **inoffizielle** Schnittstelle der App; sie kann
+  jederzeit ausfallen und den Nutzungsbedingungen von Lidl widersprechen. Das Anmelde-Token liegt in der App-Datenbank.
+- **Colruyt und Delhaize:** In der App des Händlers den Kassenbon per E-Mail wählen und in Paperless eine Mailregel anlegen
+  (für Belege im Mailtext die ganze Mail `.eml` verarbeiten, dafür braucht Paperless Tika und Gotenberg). Dokumente mit
+  „Colruyt“ oder „Delhaize“ im Titel oder Korrespondenten werden automatisch erkannt.
 
 ## Immobilien einrichten
 
