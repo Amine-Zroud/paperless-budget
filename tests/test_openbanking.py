@@ -1,6 +1,7 @@
 """Enable Banking client against a mocked aggregator (no network): JWT, endpoints, paging, errors, normalisation."""
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import jwt
@@ -142,3 +143,8 @@ def test_null_names_and_odd_remittance_do_not_break_normalisation():
     assert t.amount == -25.50 and t.merchant == "Coffee" and t.text == "Coffee"
     t2 = ob.normalize(raw(creditor=None, debtor=None, note=None, remittance_information=None), "u1")
     assert t2 is not None and t2.merchant == ""
+
+
+def test_consent_end_stays_below_the_bank_maximum():
+    end = datetime.fromisoformat(ob.iso_in(180))
+    assert timedelta(days=179) < end - datetime.now(timezone.utc) < timedelta(seconds=15552000 - 600)

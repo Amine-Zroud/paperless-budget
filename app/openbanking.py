@@ -212,8 +212,10 @@ def is_featured(name: str) -> bool:
 
 
 def iso_in(days: int) -> str:
-    """RFC 3339 UTC timestamp `days` from now (for the consent validity)."""
-    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + days * 86400))
+    """RFC 3339 UTC timestamp just under `days` from now (for the consent validity).
+
+    The hour of margin matters: banks reject a date even a second past their maximum, and their clock may differ from ours."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + days * 86400 - 3600))
 
 
 def today() -> date:
